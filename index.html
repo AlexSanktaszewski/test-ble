@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Web Bluetooth BLE</title>
+</head>
+<body style="font-family: Arial, sans-serif; padding: 20px; text-align: center;">
+
+    <h2>Test Web Bluetooth OBFCM</h2>
+    <p>Upewnij się, że Bluetooth w telefonie i adapter BLE są włączone.</p>
+    
+    <button id="btnConnect" style="padding: 15px 30px; font-size: 16px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer;">
+        Połącz z adapterem BLE
+    </button>
+
+    <div id="status" style="margin-top: 20px; font-weight: bold; color: gray;">Status: Niepołączono</div>
+    <div id="log" style="margin-top: 20px; text-align: left; background: #f0f0f0; padding: 10px; font-family: monospace; font-size: 12px; max-height: 200px; overflow-y: auto;"></div>
+
+    <script>
+        const btnConnect = document.getElementById('btnConnect');
+        const statusDiv = document.getElementById('status');
+        const logDiv = document.getElementById('log');
+
+        function log(message) {
+            logDiv.innerHTML += `[${new Date().toLocaleTimeString()}] ${message}<br>`;
+        }
+
+        // Web Bluetooth wymaga interakcji użytkownika (np. kliknięcia w przycisk)
+        btnConnect.addEventListener('click', async () => {
+            log("Rozpoczynam skanowanie BLE...");
+            statusDiv.innerText = "Skanowanie...";
+
+            try {
+                // Skanujemy w poszukiwaniu jakichkolwiek urządzeń (lub konkretnych, jeśli znamy ich UUID/nazwy)
+                const device = await navigator.bluetooth.requestDevice({
+                    acceptAllDevices: true, // Do testów; docelowo warto filtrować po UUID serwisu OBD
+                    optionalServices: ['0000ffe0-0000-1000-8000-00805f9b34fb'] // Przykładowe popularne UUID serwisu wtyczek OBD (lub inne specyficzne dla Twojego BLE)
+                });
+
+                log(`Znaleziono urządzenie: ${device.name || 'Bez nazwy'} (ID: ${device.id})`);
+                statusDiv.innerText = "Łączenie...";
+
+                device.addEventListener('gattserverdisconnected', () => {
+                    log("Rozłączono z urządzeniem!");
+                    statusDiv.innerText = "Rozłączono";
+                    statusDiv.style.color = "red";
+                });
+
+                const server = await device.gatt.connect();
+                log("Połączono z serwerem GATT!");
+                statusDiv.innerText = `Połączono z: ${device.name}`;
+                statusDiv.style.color = "green";
+
+            } catch (error) {
+                log(`Błąd: ${error.message}`);
+                statusDiv.innerText = "Błąd połączenia";
+                statusDiv.style.color = "red";
+            }
+        });
+    </script>
+</body>
+</html>
