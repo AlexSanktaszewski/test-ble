@@ -3,61 +3,127 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Test Web Bluetooth BLE</title>
+    <title>Test Web Bluetooth OBFCM</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 15px; text-align: center; }
+        button { padding: 12px 20px; font-size: 15px; margin: 5px; border: none; border-radius: 5px; cursor: pointer; color: white; background: #007bff; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .cmd-btn { background: #28a745; }
+        #log { margin-top: 15px; text-align: left; background: #1e1e1e; color: #00ff00; padding: 10px; font-family: monospace; font-size: 12px; height: 280px; overflow-y: auto; white-space: pre-wrap; border-radius: 5px; }
+    </style>
 </head>
-<body style="font-family: Arial, sans-serif; padding: 20px; text-align: center;">
+<body>
 
-    <h2>Test Web Bluetooth OBFCM</h2>
-    <p>Upewnij się, że Bluetooth w telefonie i adapter BLE są włączone.</p>
-    
-    <button id="btnConnect" style="padding: 15px 30px; font-size: 16px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer;">
-        Połącz z adapterem BLE
-    </button>
+    <h2>Test ELM327 / OBFCM (BLE)</h2>
+    <button id="btnConnect">Połącz z KONNWEI</button>
+    <div id="status" style="margin: 10px 0; font-weight: bold; color: gray;">Status: Niepołączono</div>
 
-    <div id="status" style="margin-top: 20px; font-weight: bold; color: gray;">Status: Niepołączono</div>
-    <div id="log" style="margin-top: 20px; text-align: left; background: #f0f0f0; padding: 10px; font-family: monospace; font-size: 12px; max-height: 200px; overflow-y: auto;"></div>
+    <div>
+        <button class="cmd-btn" id="btnATZ" disabled>Wyślij ATZ (Reset)</button>
+        <button class="cmd-btn" id="btnATI" disabled>Wyślij ATI (Wersja)</button>
+        <button class="cmd-btn" id="btnATRV" disabled>Wyślij ATRV (Napięcie)</button>
+    </div>
+
+    <div id="log"></div>
 
     <script>
         const btnConnect = document.getElementById('btnConnect');
         const statusDiv = document.getElementById('status');
         const logDiv = document.getElementById('log');
+        const cmdButtons = document.querySelectorAll('.cmd-btn');
 
-        function log(message) {
-            logDiv.innerHTML += `[${new Date().toLocaleTimeString()}] ${message}<br>`;
+        // Popularne UUID serwisów używanych przez adaptery Konnwei / Vgate / ELM327 BLE
+        const KNOWN_SERVICES = [
+            '0000fff0-0000-1000-8000-00805f9b34fb',
+            '0000ffe0-0000-1000-8000-00805f9b34fb',
+            '000018f0-0000-1000-8000-00805f9b34fb',
+            'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
+        ];
+
+        let writeChar = null;
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder();
+
+        function log(msg) {
+            logDiv.innerHTML += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+            logDiv.scrollTop = logDiv.scrollHeight;
         }
 
-        // Web Bluetooth wymaga interakcji użytkownika (np. kliknięcia w przycisk)
         btnConnect.addEventListener('click', async () => {
-            log("Rozpoczynam skanowanie BLE...");
-            statusDiv.innerText = "Skanowanie...";
-
+            log("Skanowanie (filtr: KONNWEI)...");
             try {
-                // Skanujemy w poszukiwaniu jakichkolwiek urządzeń (lub konkretnych, jeśli znamy ich UUID/nazwy)
                 const device = await navigator.bluetooth.requestDevice({
-                    acceptAllDevices: true, // Do testów; docelowo warto filtrować po UUID serwisu OBD
-                    optionalServices: ['0000ffe0-0000-1000-8000-00805f9b34fb'] // Przykładowe popularne UUID serwisu wtyczek OBD (lub inne specyficzne dla Twojego BLE)
+                    filters: [{ namePrefix: 'KONNWEI' }],
+                    optionalServices: KNOWN_SERVICES
                 });
 
-                log(`Znaleziono urządzenie: ${device.name || 'Bez nazwy'} (ID: ${device.id})`);
-                statusDiv.innerText = "Łączenie...";
-
-                device.addEventListener('gattserverdisconnected', () => {
-                    log("Rozłączono z urządzeniem!");
-                    statusDiv.innerText = "Rozłączono";
-                    statusDiv.style.color = "red";
-                });
-
+                log(`Wybrano: ${device.name}`);
                 const server = await device.gatt.connect();
-                log("Połączono z serwerem GATT!");
-                statusDiv.innerText = `Połączono z: ${device.name}`;
-                statusDiv.style.color = "green";
+                log("Połączono z GATT. Szukam serwisu komunikacyjnego...");
+
+                let foundService = null;
+                for (const uuid of KNOWN_SERVICES) {
+                    try {
+                        foundService = await server.getPrimaryService(uuid);
+                        log(`Znaleziono serwis: ${uuid}`);
+                        break;
+                    } catch (e) { /* sprawdzamy kolejny */ }
+                }
+
+                if (!foundService) {
+                    throw new Error("Nie znaleziono żadnego ze znanych serwisów OBD.");
+                }
+
+                const chars = await foundService.getCharacteristics();
+                for (const c of chars) {
+                    log(`Charakterystyka: ${c.uuid} [W:${c.properties.write || c.properties.writeWithoutResponse}, N:${c.properties.notify}]`);
+                    
+                    if (c.properties.write || c.properties.writeWithoutResponse) {
+                        writeChar = c;
+                    }
+                    if (c.properties.notify) {
+                        await c.startNotifications();
+                        c.addEventListener('characteristicvaluechanged', (event) => {
+                            const text = decoder.decode(event.target.value);
+                            log(`<< ODEBRANO: ${text.replace(/\r/g, '\\r').replace(/\n/g, '\\n')}`);
+                        });
+                        log(`Subskrypcja Notify aktywna na: ${c.uuid}`);
+                    }
+                }
+
+                if (writeChar) {
+                    statusDiv.innerText = `Gotowy (${device.name})`;
+                    statusDiv.style.color = "green";
+                    cmdButtons.forEach(b => b.disabled = false);
+                } else {
+                    throw new Error("Brak charakterystyki do zapisu (Write).");
+                }
 
             } catch (error) {
-                log(`Błąd: ${error.message}`);
-                statusDiv.innerText = "Błąd połączenia";
+                log(`BŁĄD: ${error.message}`);
+                statusDiv.innerText = "Błąd";
                 statusDiv.style.color = "red";
             }
         });
+
+        async function sendCommand(cmd) {
+            if (!writeChar) return;
+            log(`>> WYSYŁAM: ${cmd}`);
+            try {
+                const data = encoder.encode(cmd + '\r');
+                if (writeChar.properties.writeWithoutResponse) {
+                    await writeChar.writeValueWithoutResponse(data);
+                } else {
+                    await writeChar.writeValue(data);
+                }
+            } catch (error) {
+                log(`Błąd wysyłania: ${error.message}`);
+            }
+        }
+
+        document.getElementById('btnATZ').onclick = () => sendCommand('ATZ');
+        document.getElementById('btnATI').onclick = () => sendCommand('ATI');
+        document.getElementById('btnATRV').onclick = () => sendCommand('ATRV');
     </script>
 </body>
 </html>
