@@ -1,177 +1,1080 @@
 <!DOCTYPE html>
 <html lang="pl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Test Web Bluetooth OBFCM</title>
-    <style>
-        body { font-family: Arial, sans-serif; padding: 15px; text-align: center; }
-        button { padding: 12px 16px; font-size: 14px; margin: 4px; border: none; border-radius: 5px; cursor: pointer; color: white; background: #007bff; }
-        button:disabled { background: #ccc; cursor: not-allowed; }
-        .cmd-btn { background: #28a745; }
-        .obd-btn { background: #6f42c1; }
-        #log { margin-top: 15px; text-align: left; background: #1e1e1e; color: #00ff00; padding: 10px; font-family: monospace; font-size: 12px; height: 300px; overflow-y: auto; white-space: pre-wrap; border-radius: 5px; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diagnosta OBFCM</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17212b;
+      --muted: #586775;
+      --line: #cbd5df;
+      --surface: #ffffff;
+      --page: #f3f6f8;
+      --primary: #146c94;
+      --primary-hover: #0d5678;
+      --accent: #087f5b;
+      --accent-hover: #056747;
+      --command: #5b3f8c;
+      --command-hover: #472f70;
+      --danger: #b42318;
+      --log: #15202b;
+      --log-text: #c9f7dc;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--ink);
+      font-family: Arial, sans-serif;
+      line-height: 1.35;
+    }
+
+    main {
+      width: min(100%, 1080px);
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 8px 0 16px;
+      border-bottom: 2px solid var(--ink);
+    }
+
+    h1,
+    h2 {
+      margin: 0;
+      letter-spacing: 0;
+    }
+
+    h1 {
+      font-size: 24px;
+    }
+
+    h2 {
+      font-size: 18px;
+    }
+
+    .status-bar,
+    .action-bar,
+    .manual-panel,
+    .report-section,
+    .log-section {
+      margin-top: 16px;
+      padding: 14px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+    }
+
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .status-label {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    #status {
+      color: #6b7280;
+      font-weight: 700;
+      text-align: right;
+    }
+
+    .action-bar,
+    .command-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button {
+      min-height: 42px;
+      padding: 10px 14px;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      color: #ffffff;
+      background: var(--primary);
+      cursor: pointer;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    button:focus-visible {
+      outline: 3px solid #f0a202;
+      outline-offset: 2px;
+    }
+
+    button:disabled {
+      color: #6b7280;
+      background: #e1e7ec;
+      border-color: #d3dce4;
+      cursor: not-allowed;
+    }
+
+    .read-btn {
+      background: var(--accent);
+    }
+
+    .read-btn:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .cmd-btn {
+      background: var(--command);
+    }
+
+    .cmd-btn:hover:not(:disabled) {
+      background: var(--command-hover);
+    }
+
+    .manual-panel {
+      display: grid;
+      gap: 10px;
+    }
+
+    .panel-heading,
+    .report-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .report-meta {
+      color: var(--muted);
+      font-size: 13px;
+      text-align: right;
+    }
+
+    .table-wrap {
+      margin-top: 12px;
+      overflow-x: auto;
+      border: 1px solid var(--line);
+    }
+
+    table {
+      width: 100%;
+      min-width: 760px;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th,
+    td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      color: #ffffff;
+      background: #34495e;
+      font-size: 13px;
+    }
+
+    tbody tr:nth-child(even) {
+      background: #f7f9fb;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    td:nth-child(2),
+    td:nth-child(3),
+    td:nth-child(4) {
+      white-space: nowrap;
+    }
+
+    .log-section {
+      display: grid;
+      gap: 10px;
+    }
+
+    #log {
+      min-height: 220px;
+      max-height: 340px;
+      margin: 0;
+      padding: 10px;
+      overflow: auto;
+      color: var(--log-text);
+      background: var(--log);
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    @media (max-width: 640px) {
+      main {
+        padding: 12px;
+      }
+
+      .app-header,
+      .status-bar,
+      .panel-heading,
+      .report-heading {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      .app-header button {
+        width: 100%;
+      }
+
+      #status,
+      .report-meta {
+        text-align: left;
+      }
+
+      .action-bar button,
+      .command-grid button {
+        flex: 1 1 150px;
+      }
+
+      h1 {
+        font-size: 21px;
+      }
+    }
+  </style>
 </head>
 <body>
+  <main>
+    <header class="app-header">
+      <h1>Diagnosta OBFCM</h1>
+      <button id="btnConnect">Połącz z adapterem OBD BLE</button>
+    </header>
 
-    <h2>Test ELM327 / OBFCM (BLE)</h2>
-    <button id="btnConnect">Połącz z adapterem OBD BLE</button>
-    <div id="status" style="margin: 10px 0; font-weight: bold; color: gray;">Status: Niepołączono</div>
+    <section class="status-bar" aria-live="polite">
+      <span class="status-label">Stan połączenia</span>
+      <span id="status">Niepołączono</span>
+    </section>
 
-    <div>
-        <button class="cmd-btn" data-cmd="ATZ" disabled>ATZ (Reset)</button>
-        <button class="cmd-btn" data-cmd="ATE0" disabled>ATE0 (Bez echa)</button>
-        <button class="cmd-btn" data-cmd="ATI" disabled>ATI (Wersja)</button>
-        <button class="cmd-btn" data-cmd="ATRV" disabled>ATRV (Napięcie)</button>
-    </div>
-    <div>
-        <button class="cmd-btn obd-btn" data-cmd="ATSP0" disabled>ATSP0 (Auto protokół)</button>
-        <button class="cmd-btn obd-btn" data-cmd="0902" disabled>0902 (VIN)</button>
-        <button class="cmd-btn obd-btn" data-cmd="0916" disabled>0916 (OBFCM)</button>
-    </div>
+    <section class="action-bar" aria-label="Odczyt OBFCM">
+      <button id="btnReadObfcm" class="read-btn" disabled>Odczytaj raport OBFCM</button>
+      <button id="btnInitialize" disabled>Przygotuj adapter ELM</button>
+    </section>
 
-    <div id="log"></div>
+    <section class="manual-panel" aria-label="Komendy ręczne">
+      <div class="panel-heading">
+        <h2>Komendy ręczne</h2>
+      </div>
+      <div class="command-grid">
+        <button class="cmd-btn" data-cmd="ATZ" disabled>ATZ Reset</button>
+        <button class="cmd-btn" data-cmd="ATE0" disabled>ATE0 Bez echa</button>
+        <button class="cmd-btn" data-cmd="ATI" disabled>ATI Wersja</button>
+        <button class="cmd-btn" data-cmd="ATRV" disabled>ATRV Napięcie</button>
+        <button class="cmd-btn" data-cmd="ATSP0" disabled>ATSP0 Auto protokół</button>
+        <button class="cmd-btn" data-cmd="0902" disabled>09 02 VIN</button>
+        <button class="cmd-btn" data-cmd="0917" disabled>09 17 OBFCM</button>
+      </div>
+    </section>
 
-    <script>
-        const btnConnect = document.getElementById('btnConnect');
-        const statusDiv = document.getElementById('status');
-        const logDiv = document.getElementById('log');
-        const cmdButtons = document.querySelectorAll('.cmd-btn');
+    <section id="reportSection" class="report-section" hidden aria-live="polite">
+      <div class="report-heading">
+        <h2 id="reportTitle">Raport OBFCM</h2>
+        <span id="reportMeta" class="report-meta"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Tabela 1 - parametr</th>
+              <th>Jednostka</th>
+              <th>Wartość</th>
+              <th>Źródło</th>
+            </tr>
+          </thead>
+          <tbody id="reportBody"></tbody>
+        </table>
+      </div>
+    </section>
 
-        // Jedno źródło prawdy: prefiksy nazw adapterów
-        const KNOWN_PREFIXES = [
-            'KONNWEI',
-            'IOS-Vlink', // Vgate iCar Pro BLE
-            'Vgate',     // Inne modele Vgate
-            'vLinker',   // vLinker MC+, MS, FD+, BM+
-            'OBD'        // Ogólne adaptery OBD BLE
-        ];
+    <section class="log-section" aria-label="Dziennik komunikacji">
+      <div class="panel-heading">
+        <h2>Dziennik komunikacji</h2>
+      </div>
+      <pre id="log"></pre>
+    </section>
+  </main>
 
-        // Jedno źródło prawdy: UUID serwisów GATT (Konnwei / Vgate / ELM327 BLE)
-        const KNOWN_SERVICES = [
-            '0000fff0-0000-1000-8000-00805f9b34fb',
-            '0000ffe0-0000-1000-8000-00805f9b34fb',
-            '000018f0-0000-1000-8000-00805f9b34fb',
-            'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
-        ];
+  <script>
+    const btnConnect = document.getElementById('btnConnect');
+    const btnReadObfcm = document.getElementById('btnReadObfcm');
+    const btnInitialize = document.getElementById('btnInitialize');
+    const statusDiv = document.getElementById('status');
+    const logDiv = document.getElementById('log');
+    const cmdButtons = document.querySelectorAll('.cmd-btn');
+    const reportSection = document.getElementById('reportSection');
+    const reportTitle = document.getElementById('reportTitle');
+    const reportMeta = document.getElementById('reportMeta');
+    const reportBody = document.getElementById('reportBody');
 
-        let writeChar = null;
-        let rxBuffer = '';
-        const encoder = new TextEncoder();
-        const decoder = new TextDecoder();
+    const KNOWN_PREFIXES = [
+      'KONNWEI',
+      'IOS-Vlink',
+      'Vgate',
+      'vLinker',
+      'OBD'
+    ];
 
-        function log(msg) {
-            logDiv.innerHTML += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
-            logDiv.scrollTop = logDiv.scrollHeight;
+    const KNOWN_SERVICES = [
+      '0000fff0-0000-1000-8000-00805f9b34fb',
+      '0000ffe0-0000-1000-8000-00805f9b34fb',
+      '000018f0-0000-1000-8000-00805f9b34fb',
+      'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
+    ];
+
+    const ELM_SETUP = [
+      { command: 'ATZ', timeout: 5000 },
+      { command: 'ATE0', timeout: 3000 },
+      { command: 'ATL0', timeout: 3000 },
+      { command: 'ATS0', timeout: 3000 },
+      { command: 'ATH0', timeout: 3000 },
+      { command: 'ATAL', timeout: 3000 },
+      { command: 'ATAT2', timeout: 3000 },
+      { command: 'ATSTFF', timeout: 3000 },
+      { command: 'ATSP0', timeout: 3000 }
+    ];
+
+    const OBFCM_COMMANDS = [
+      '0900',
+      '0920',
+      '0902',
+      '01A6',
+      '0916',
+      '0917',
+      '0918',
+      '0919',
+      '091A',
+      '091B',
+      '091C',
+      '091D'
+    ];
+
+    const WMI_MAKES = {
+      JTD: 'Toyota',
+      JTE: 'Toyota',
+      JTM: 'Toyota',
+      JTK: 'Toyota',
+      SB1: 'Toyota',
+      VNK: 'Toyota',
+      YAR: 'Toyota',
+      VF7: 'Citroen',
+      VR7: 'Citroen',
+      WVG: 'Volkswagen',
+      WVW: 'Volkswagen',
+      WV1: 'Volkswagen',
+      WV2: 'Volkswagen',
+      KMH: 'Hyundai',
+      KM8: 'Hyundai',
+      TMA: 'Hyundai',
+      KNA: 'Kia',
+      KNB: 'Kia',
+      KNM: 'Kia',
+      U5Y: 'Kia',
+      U6Y: 'Kia',
+      VF3: 'Peugeot',
+      VR3: 'Peugeot',
+      VF1: 'Renault',
+      VF6: 'Renault',
+      UU1: 'Dacia',
+      TMB: 'Skoda',
+      VSS: 'SEAT/Cupra',
+      WAU: 'Audi',
+      WUA: 'Audi',
+      TRU: 'Audi',
+      WBA: 'BMW',
+      WBS: 'BMW',
+      WBY: 'BMW',
+      WBX: 'BMW',
+      WDB: 'Mercedes-Benz',
+      WDD: 'Mercedes-Benz',
+      WDC: 'Mercedes-Benz',
+      W1K: 'Mercedes-Benz',
+      W1N: 'Mercedes-Benz',
+      WF0: 'Ford',
+      '1FA': 'Ford',
+      '1FB': 'Ford',
+      '1FM': 'Ford',
+      '3FA': 'Ford',
+      '3FM': 'Ford',
+      W0L: 'Opel',
+      W0V: 'Opel',
+      ZFA: 'Fiat',
+      ZAR: 'Alfa Romeo',
+      YV1: 'Volvo',
+      YV4: 'Volvo',
+      JMZ: 'Mazda',
+      JM1: 'Mazda',
+      JHM: 'Honda',
+      SHH: 'Honda',
+      '1HG': 'Honda',
+      '2HK': 'Honda',
+      SJN: 'Nissan',
+      VSK: 'Nissan',
+      JN1: 'Nissan',
+      JN8: 'Nissan',
+      JMB: 'Mitsubishi',
+      JF1: 'Subaru',
+      JF2: 'Subaru',
+      TSM: 'Suzuki',
+      JS1: 'Suzuki',
+      JS2: 'Suzuki',
+      WP0: 'Porsche',
+      WP1: 'Porsche',
+      SAJ: 'Jaguar',
+      SAL: 'Land Rover',
+      '5YJ': 'Tesla',
+      '7SA': 'Tesla',
+      LRW: 'Tesla',
+      JTH: 'Lexus'
+    };
+
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+
+    let device = null;
+    let writeChar = null;
+    let notifyChar = null;
+    let rxBuffer = '';
+    let activeCommand = null;
+    let busyOperation = false;
+    let deviceName = '';
+
+    const commandQueue = [];
+    const rawResponses = new Map();
+
+    function log(message) {
+      const line = `[${new Date().toLocaleTimeString('pl-PL')}] ${message}\n`;
+      logDiv.textContent += line;
+      if (logDiv.textContent.length > 70000) {
+        logDiv.textContent = logDiv.textContent.slice(-50000);
+      }
+      logDiv.scrollTop = logDiv.scrollHeight;
+    }
+
+    function setStatus(text, color = '#6b7280') {
+      statusDiv.textContent = text;
+      statusDiv.style.color = color;
+    }
+
+    function updateControls() {
+      const available = writeChar !== null;
+      const disabled = !available || busyOperation;
+      cmdButtons.forEach((button) => {
+        button.disabled = disabled;
+      });
+      btnReadObfcm.disabled = disabled;
+      btnInitialize.disabled = disabled;
+      btnConnect.textContent = available ? 'Rozłącz adapter' : 'Połącz z adapterem OBD BLE';
+    }
+
+    function normalizeHex(value) {
+      return (String(value).toUpperCase().match(/[0-9A-F]/g) || []).join('');
+    }
+
+    function formatResponseForLog(response) {
+      const formatted = response
+        .replace(/\r\n/g, '\r')
+        .replace(/[\r\n]+/g, ' | ')
+        .trim();
+      return formatted || '(pusta odpowiedź)';
+    }
+
+    function isErrorLine(line) {
+      const upper = line.toUpperCase();
+      return upper === '' ||
+        upper.includes('SEARCHING') ||
+        upper.includes('NO DATA') ||
+        upper.includes('STOPPED') ||
+        upper.includes('UNABLE TO CONNECT') ||
+        upper.includes('BUS INIT') ||
+        upper.includes('CAN ERROR') ||
+        upper === '?';
+    }
+
+    function rejectPendingCommands(reason) {
+      if (activeCommand) {
+        clearTimeout(activeCommand.timer);
+        activeCommand.reject(reason);
+        activeCommand = null;
+      }
+      while (commandQueue.length > 0) {
+        commandQueue.shift().reject(reason);
+      }
+    }
+
+    function settleActiveCommand(error, response) {
+      const command = activeCommand;
+      if (!command) {
+        if (response !== undefined) {
+          log(`<< ODEBRANO bez oczekującej komendy: ${formatResponseForLog(response)}`);
+        }
+        return;
+      }
+
+      activeCommand = null;
+      clearTimeout(command.timer);
+      if (error) {
+        command.reject(error);
+      } else {
+        command.resolve(response);
+      }
+      void processCommandQueue();
+    }
+
+    async function writeToAdapter(command) {
+      const data = encoder.encode(command + '\r');
+      if (writeChar.properties.writeWithoutResponse) {
+        await writeChar.writeValueWithoutResponse(data);
+      } else {
+        await writeChar.writeValue(data);
+      }
+    }
+
+    async function processCommandQueue() {
+      if (activeCommand || !writeChar || commandQueue.length === 0) {
+        return;
+      }
+
+      const command = commandQueue.shift();
+      activeCommand = command;
+      rxBuffer = '';
+      log(`>> WYSYŁAM: ${command.text}`);
+
+      command.timer = window.setTimeout(() => {
+        if (activeCommand === command) {
+          settleActiveCommand(
+            new Error(`Przekroczono czas oczekiwania na odpowiedź: ${command.text}`)
+          );
+        }
+      }, command.timeout);
+
+      try {
+        await writeToAdapter(command.text);
+      } catch (error) {
+        if (activeCommand === command) {
+          settleActiveCommand(error);
+        }
+      }
+    }
+
+    function sendElmCommand(command, timeout = 8000) {
+      if (!writeChar) {
+        return Promise.reject(new Error('Adapter nie jest połączony.'));
+      }
+
+      return new Promise((resolve, reject) => {
+        commandQueue.push({
+          text: command.trim().toUpperCase(),
+          timeout,
+          resolve,
+          reject,
+          timer: null
+        });
+        void processCommandQueue();
+      });
+    }
+
+    function handleNotification(event) {
+      const chunk = decoder.decode(event.target.value);
+      rxBuffer += chunk;
+
+      let promptIndex = rxBuffer.indexOf('>');
+      while (promptIndex >= 0) {
+        const response = rxBuffer.slice(0, promptIndex);
+        rxBuffer = rxBuffer.slice(promptIndex + 1);
+        log(`<< ODEBRANO: ${formatResponseForLog(response)}`);
+        settleActiveCommand(null, response);
+        promptIndex = rxBuffer.indexOf('>');
+      }
+    }
+
+    function isConfigurationError(response) {
+      return /\?|ERROR|UNABLE TO CONNECT/i.test(response);
+    }
+
+    async function prepareElmAdapter() {
+      for (const step of ELM_SETUP) {
+        const response = await sendElmCommand(step.command, step.timeout);
+        if (isConfigurationError(response)) {
+          log(`UWAGA: adapter zgłosił problem dla ${step.command}; kontynuuję.`);
+        }
+      }
+    }
+
+    function responseLines(response) {
+      return response
+        .replace(/\r\n/g, '\r')
+        .split(/[\r\n]+/)
+        .map((line) => line.trim())
+        .filter((line) => line !== '');
+    }
+
+    function removeLinePrefix(line) {
+      let result = line.trim();
+      result = result.replace(/^[0-9A-F]+\s*:\s*/i, '');
+
+      const canHeader = result.match(/^([0-9A-F]{3}|[0-9A-F]{8})\s+(.+)$/i);
+      if (canHeader) {
+        result = canHeader[2];
+      }
+      return result;
+    }
+
+    function isElmLengthLine(lineHex) {
+      return /^0[0-9A-F]{2}$/.test(lineHex);
+    }
+
+    function buildPayloadFromResponse(command, response) {
+      const commandHex = normalizeHex(command);
+      let payload = '';
+      let declaredLength = -1;
+
+      for (const sourceLine of responseLines(response)) {
+        if (isErrorLine(sourceLine)) {
+          continue;
         }
 
-        btnConnect.addEventListener('click', async () => {
-            log("Skanowanie adapterów OBD BLE...");
-            try {
-                // Automatyczne złożenie filtrów z obu tablic (bez ręcznego dublowania)
-                const filters = [
-                    ...KNOWN_PREFIXES.map(namePrefix => ({ namePrefix })),
-                    ...KNOWN_SERVICES.map(uuid => ({ services: [uuid] }))
-                ];
-
-                const device = await navigator.bluetooth.requestDevice({
-                    filters: filters,
-                    optionalServices: KNOWN_SERVICES
-                });
-
-                log(`Wybrano: ${device.name || 'Nieznane'} (${device.id})`);
-
-                device.addEventListener('gattserverdisconnected', () => {
-                    log("Rozłączono z adapterem.");
-                    statusDiv.innerText = "Rozłączono";
-                    statusDiv.style.color = "red";
-                    cmdButtons.forEach(b => b.disabled = true);
-                    writeChar = null;
-                });
-
-                const server = await device.gatt.connect();
-                log("Połączono z GATT. Szukam serwisu komunikacyjnego...");
-
-                let foundService = null;
-                for (const uuid of KNOWN_SERVICES) {
-                    try {
-                        foundService = await server.getPrimaryService(uuid);
-                        log(`Znaleziono serwis: ${uuid}`);
-                        break;
-                    } catch (e) { /* sprawdzamy kolejny */ }
-                }
-
-                if (!foundService) {
-                    throw new Error("Nie znaleziono żadnego ze znanych serwisów OBD.");
-                }
-
-                const chars = await foundService.getCharacteristics();
-                writeChar = null;
-
-                for (const c of chars) {
-                    const canWrite = !!(c.properties.write || c.properties.writeWithoutResponse);
-                    const canNotify = !!c.properties.notify;
-                    log(`Charakterystyka: ${c.uuid} [W:${canWrite}, N:${canNotify}]`);
-
-                    if (canWrite && !writeChar) {
-                        writeChar = c;
-                    }
-                    if (canNotify) {
-                        await c.startNotifications();
-                        c.addEventListener('characteristicvaluechanged', (event) => {
-                            const chunk = decoder.decode(event.target.value);
-                            rxBuffer += chunk;
-
-                            // Składamy pakiety aż do znaku zachęty '>'
-                            if (rxBuffer.includes('>')) {
-                                const fullResponse = rxBuffer
-                                    .replace(/>/g, '')
-                                    .replace(/\r+/g, ' | ')
-                                    .replace(/\n+/g, '')
-                                    .trim();
-                                log(`<< ODEBRANO: ${fullResponse}`);
-                                rxBuffer = '';
-                            }
-                        });
-                        log(`Notify aktywne na: ${c.uuid}`);
-                    }
-                }
-
-                if (writeChar) {
-                    statusDiv.innerText = `Gotowy (${device.name})`;
-                    statusDiv.style.color = "green";
-                    cmdButtons.forEach(b => b.disabled = false);
-                } else {
-                    throw new Error("Brak charakterystyki do zapisu (Write).");
-                }
-
-            } catch (error) {
-                log(`BŁĄD: ${error.message}`);
-                statusDiv.innerText = "Błąd";
-                statusDiv.style.color = "red";
-            }
-        });
-
-        async function sendCommand(cmd) {
-            if (!writeChar) return;
-            rxBuffer = ''; // Czyścimy bufor przed nową komendą
-            log(`>> WYSYŁAM: ${cmd}`);
-            try {
-                const data = encoder.encode(cmd + '\r');
-                if (writeChar.properties.writeWithoutResponse) {
-                    await writeChar.writeValueWithoutResponse(data);
-                } else {
-                    await writeChar.writeValue(data);
-                }
-            } catch (error) {
-                log(`Błąd wysyłania: ${error.message}`);
-            }
+        const lineHex = normalizeHex(removeLinePrefix(sourceLine));
+        if (!lineHex || lineHex === commandHex) {
+          continue;
         }
 
-        cmdButtons.forEach(btn => {
-            btn.addEventListener('click', () => sendCommand(btn.dataset.cmd));
+        if (isElmLengthLine(lineHex)) {
+          declaredLength = Number.parseInt(lineHex, 16);
+          continue;
+        }
+
+        if (payload && /^(41|49)/.test(lineHex)) {
+          break;
+        }
+
+        payload += lineHex;
+      }
+
+      if (declaredLength > 0 && payload.length > declaredLength * 2) {
+        payload = payload.slice(0, declaredLength * 2);
+      }
+      return payload;
+    }
+
+    function readDword(payload, index) {
+      const offset = 6 + ((index - 1) * 8);
+      const raw = payload.slice(offset, offset + 8);
+      if (!/^[0-9A-F]{8}$/.test(raw) || raw === 'FFFFFFFF') {
+        return null;
+      }
+      return Number.parseInt(raw, 16);
+    }
+
+    function readVin(payload) {
+      if (!payload.startsWith('4902') || payload.length < 40) {
+        return '';
+      }
+
+      let vin = '';
+      for (let index = 0; index < 17; index += 1) {
+        const rawByte = payload.slice(6 + (index * 2), 8 + (index * 2));
+        if (!/^[0-9A-F]{2}$/.test(rawByte)) {
+          return '';
+        }
+        vin += String.fromCharCode(Number.parseInt(rawByte, 16));
+      }
+      return vin.length === 17 ? vin : '';
+    }
+
+    function resolveMake(vin) {
+      const wmi = vin.slice(0, 3).toUpperCase();
+      if (wmi.length !== 3) {
+        return '';
+      }
+      return WMI_MAKES[wmi] || `nierozpoznana marka (WMI ${wmi})`;
+    }
+
+    function reportValue(value, scale) {
+      return value === null ? null : value * scale;
+    }
+
+    function buildObfcmReport() {
+      const payload = (command) =>
+        buildPayloadFromResponse(command, rawResponses.get(command) || '');
+
+      const vin = readVin(payload('0902'));
+      const odometerPayload = payload('01A6');
+      let odometerKm = null;
+
+      if (odometerPayload.startsWith('41A6') && odometerPayload.length >= 12) {
+        const rawOdometer = odometerPayload.slice(4, 12);
+        if (/^[0-9A-F]{8}$/.test(rawOdometer) && rawOdometer !== 'FFFFFFFF') {
+          odometerKm = Number.parseInt(rawOdometer, 16) / 10;
+        }
+      }
+
+      const standard = payload('0917');
+      const phevDistance = payload('091A');
+      const phevFuel = payload('091B');
+      const phevEnergy = payload('091C');
+
+      const report = {
+        vin,
+        make: vin ? resolveMake(vin) : '',
+        odometerKm,
+        totalDistanceKm: reportValue(readDword(standard, 2), 0.1),
+        totalFuelL: reportValue(readDword(standard, 4), 0.01),
+        chargeDepletionEngineOffDistanceKm: reportValue(readDword(phevDistance, 2), 0.1),
+        chargeDepletionEngineOnDistanceKm: reportValue(readDword(phevDistance, 4), 0.1),
+        chargeIncreasingDistanceKm: reportValue(readDword(phevDistance, 6), 0.1),
+        chargeDepletionFuelL: reportValue(readDword(phevFuel, 2), 0.01),
+        chargeIncreasingFuelL: reportValue(readDword(phevFuel, 4), 0.01),
+        mainsEnergyEngineOffKWh: reportValue(readDword(phevEnergy, 2), 0.1),
+        mainsEnergyEngineOnKWh: reportValue(readDword(phevEnergy, 4), 0.1),
+        mainsEnergyBatteryKWh: reportValue(readDword(phevEnergy, 6), 0.1)
+      };
+
+      report.isPhev = [
+        report.chargeDepletionEngineOffDistanceKm,
+        report.chargeDepletionEngineOnDistanceKm,
+        report.chargeIncreasingDistanceKm,
+        report.chargeDepletionFuelL,
+        report.chargeIncreasingFuelL,
+        report.mainsEnergyEngineOffKWh,
+        report.mainsEnergyEngineOnKWh,
+        report.mainsEnergyBatteryKWh
+      ].some((value) => value !== null);
+
+      report.hasData = Boolean(report.vin) || [
+        report.odometerKm,
+        report.totalDistanceKm,
+        report.totalFuelL
+      ].some((value) => value !== null) || report.isPhev;
+
+      return report;
+    }
+
+    function formatValue(value, decimals, phevOnly, report) {
+      if (value !== null) {
+        return new Intl.NumberFormat('pl-PL', {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals
+        }).format(value);
+      }
+      if (phevOnly && !report.isPhev) {
+        return 'nie dotyczy';
+      }
+      return 'brak danych';
+    }
+
+    function appendReportRow(parameter, unit, value, source) {
+      const row = document.createElement('tr');
+      [parameter, unit, value, source].forEach((text) => {
+        const cell = document.createElement('td');
+        cell.textContent = text;
+        row.appendChild(cell);
+      });
+      reportBody.appendChild(row);
+    }
+
+    function renderObfcmReport(report) {
+      reportBody.replaceChildren();
+      reportTitle.textContent = report.make
+        ? `Raport OBFCM: ${report.make}`
+        : 'Raport OBFCM';
+
+      appendReportRow(
+        'Numer identyfikacyjny pojazdu (VIN)',
+        '-',
+        report.vin || 'brak danych',
+        '09 02'
+      );
+      appendReportRow(
+        'Marka pojazdu (wg WMI VIN)',
+        '-',
+        report.make || 'brak danych',
+        'WMI VIN'
+      );
+      appendReportRow(
+        'Całkowite zużycie paliwa (lifetime)',
+        'l',
+        formatValue(report.totalFuelL, 2, false, report),
+        '09 17 #4'
+      );
+      appendReportRow(
+        'Całkowity przebyty dystans (lifetime)',
+        'km',
+        formatValue(report.totalDistanceKm, 1, false, report),
+        '09 17 #2'
+      );
+      appendReportRow(
+        'Paliwo w trybie charge-depleting (lifetime)',
+        'l',
+        formatValue(report.chargeDepletionFuelL, 2, true, report),
+        '09 1B #2'
+      );
+      appendReportRow(
+        'Paliwo w trybie charge-increasing, wybór kierowcy (lifetime)',
+        'l',
+        formatValue(report.chargeIncreasingFuelL, 2, true, report),
+        '09 1B #4'
+      );
+      appendReportRow(
+        'Dystans charge-depleting, silnik wyłączony (lifetime)',
+        'km',
+        formatValue(report.chargeDepletionEngineOffDistanceKm, 1, true, report),
+        '09 1A #2'
+      );
+      appendReportRow(
+        'Dystans charge-depleting, silnik włączony (lifetime)',
+        'km',
+        formatValue(report.chargeDepletionEngineOnDistanceKm, 1, true, report),
+        '09 1A #4'
+      );
+      appendReportRow(
+        'Dystans charge-increasing, wybór kierowcy (lifetime)',
+        'km',
+        formatValue(report.chargeIncreasingDistanceKm, 1, true, report),
+        '09 1A #6'
+      );
+      appendReportRow(
+        'Energia z sieci: charge-depleting, silnik wyłączony (lifetime)',
+        'kWh',
+        formatValue(report.mainsEnergyEngineOffKWh, 1, true, report),
+        '09 1C #2'
+      );
+      appendReportRow(
+        'Energia z sieci: charge-depleting, silnik włączony (lifetime)',
+        'kWh',
+        formatValue(report.mainsEnergyEngineOnKWh, 1, true, report),
+        '09 1C #4'
+      );
+      appendReportRow(
+        'Całkowita energia z sieci do baterii (lifetime)',
+        'kWh',
+        formatValue(report.mainsEnergyBatteryKWh, 1, true, report),
+        '09 1C #6'
+      );
+      appendReportRow(
+        'Odometr ECU (pomocniczo)',
+        'km',
+        formatValue(report.odometerKm, 1, false, report),
+        '01 A6'
+      );
+
+      reportMeta.textContent =
+        `Pobrano: ${new Date().toLocaleString('pl-PL')}${deviceName ? ` | ${deviceName}` : ''}`;
+      reportSection.hidden = false;
+    }
+
+    async function readObfcmReport() {
+      if (busyOperation) {
+        return;
+      }
+
+      busyOperation = true;
+      updateControls();
+      rawResponses.clear();
+      reportSection.hidden = true;
+
+      try {
+        setStatus('Przygotowywanie adaptera ELM...', '#146c94');
+        await prepareElmAdapter();
+
+        for (let index = 0; index < OBFCM_COMMANDS.length; index += 1) {
+          const command = OBFCM_COMMANDS[index];
+          setStatus(
+            `Pobieranie OBFCM ${index + 1}/${OBFCM_COMMANDS.length}: ${command}`,
+            '#146c94'
+          );
+          const response = await sendElmCommand(command, 10000);
+          rawResponses.set(command, response);
+        }
+
+        const report = buildObfcmReport();
+        if (!report.hasData) {
+          throw new Error('Pojazd nie zwrócił rozpoznawalnych danych VIN ani OBFCM.');
+        }
+
+        renderObfcmReport(report);
+        setStatus('Odczyt OBFCM zakończony', '#087f5b');
+        log('SYS: Zakończono odczyt i dekodowanie raportu OBFCM.');
+      } catch (error) {
+        setStatus('Błąd odczytu OBFCM', '#b42318');
+        log(`BŁĄD OBFCM: ${error.message}`);
+      } finally {
+        busyOperation = false;
+        updateControls();
+      }
+    }
+
+    async function initializeAdapter() {
+      if (busyOperation) {
+        return;
+      }
+
+      busyOperation = true;
+      updateControls();
+      try {
+        setStatus('Przygotowywanie adaptera ELM...', '#146c94');
+        await prepareElmAdapter();
+        setStatus('Adapter ELM gotowy', '#087f5b');
+      } catch (error) {
+        setStatus('Błąd przygotowania adaptera', '#b42318');
+        log(`BŁĄD ELM: ${error.message}`);
+      } finally {
+        busyOperation = false;
+        updateControls();
+      }
+    }
+
+    async function connectAdapter() {
+      if (device && device.gatt && device.gatt.connected) {
+        device.gatt.disconnect();
+        return;
+      }
+
+      if (!navigator.bluetooth) {
+        setStatus('Przeglądarka nie udostępnia Web Bluetooth', '#b42318');
+        log('BŁĄD: Brak navigator.bluetooth. Wymagane jest HTTPS oraz przeglądarka z Web Bluetooth.');
+        return;
+      }
+
+      try {
+        setStatus('Skanowanie adapterów OBD BLE...', '#146c94');
+        log('Skanowanie adapterów OBD BLE...');
+
+        const filters = [
+          ...KNOWN_PREFIXES.map((namePrefix) => ({ namePrefix })),
+          ...KNOWN_SERVICES.map((uuid) => ({ services: [uuid] }))
+        ];
+
+        device = await navigator.bluetooth.requestDevice({
+          filters,
+          optionalServices: KNOWN_SERVICES
         });
-    </script>
+        deviceName = device.name || 'Nieznany adapter';
+        log(`Wybrano: ${deviceName} (${device.id})`);
+
+        device.addEventListener('gattserverdisconnected', () => {
+          rejectPendingCommands(new Error('Adapter został rozłączony.'));
+          log('Rozłączono z adapterem.');
+          writeChar = null;
+          notifyChar = null;
+          busyOperation = false;
+          setStatus('Rozłączono', '#b42318');
+          updateControls();
+        });
+
+        const server = await device.gatt.connect();
+        log('Połączono z GATT. Szukam serwisu komunikacyjnego...');
+
+        let service = null;
+        for (const uuid of KNOWN_SERVICES) {
+          try {
+            service = await server.getPrimaryService(uuid);
+            log(`Znaleziono serwis: ${uuid}`);
+            break;
+          } catch (error) {
+            // Kolejny UUID z listy może być używany przez ten adapter.
+          }
+        }
+
+        if (!service) {
+          throw new Error('Nie znaleziono żadnego ze znanych serwisów OBD.');
+        }
+
+        const characteristics = await service.getCharacteristics();
+        writeChar = characteristics.find(
+          (characteristic) =>
+            characteristic.properties.write || characteristic.properties.writeWithoutResponse
+        ) || null;
+
+        notifyChar = characteristics.find(
+          (characteristic) =>
+            (characteristic.properties.notify || characteristic.properties.indicate) &&
+            characteristic !== writeChar
+        ) || characteristics.find(
+          (characteristic) =>
+            characteristic.properties.notify || characteristic.properties.indicate
+        ) || null;
+
+        characteristics.forEach((characteristic) => {
+          const canWrite = characteristic.properties.write ||
+            characteristic.properties.writeWithoutResponse;
+          const canNotify = characteristic.properties.notify ||
+            characteristic.properties.indicate;
+          log(`Charakterystyka: ${characteristic.uuid} [W:${canWrite}, N:${canNotify}]`);
+        });
+
+        if (!writeChar) {
+          throw new Error('Brak charakterystyki do zapisu (Write).');
+        }
+        if (!notifyChar) {
+          throw new Error('Brak charakterystyki powiadomień (Notify).');
+        }
+
+        await notifyChar.startNotifications();
+        notifyChar.addEventListener('characteristicvaluechanged', handleNotification);
+        log(`Notify aktywne na: ${notifyChar.uuid}`);
+
+        setStatus(`Gotowy: ${deviceName}`, '#087f5b');
+        updateControls();
+      } catch (error) {
+        writeChar = null;
+        notifyChar = null;
+        setStatus('Błąd połączenia', '#b42318');
+        updateControls();
+        log(`BŁĄD: ${error.message}`);
+      }
+    }
+
+    btnConnect.addEventListener('click', () => {
+      void connectAdapter();
+    });
+
+    btnReadObfcm.addEventListener('click', () => {
+      void readObfcmReport();
+    });
+
+    btnInitialize.addEventListener('click', () => {
+      void initializeAdapter();
+    });
+
+    cmdButtons.forEach((button) => {
+      button.addEventListener('click', async () => {
+        try {
+          await sendElmCommand(button.dataset.cmd);
+        } catch (error) {
+          log(`BŁĄD komendy ${button.dataset.cmd}: ${error.message}`);
+        }
+      });
+    });
+
+    updateControls();
+  </script>
 </body>
 </html>
