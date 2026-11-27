@@ -6,22 +6,29 @@
     <title>Test Web Bluetooth OBFCM</title>
     <style>
         body { font-family: Arial, sans-serif; padding: 15px; text-align: center; }
-        button { padding: 12px 20px; font-size: 15px; margin: 5px; border: none; border-radius: 5px; cursor: pointer; color: white; background: #007bff; }
+        button { padding: 12px 16px; font-size: 14px; margin: 4px; border: none; border-radius: 5px; cursor: pointer; color: white; background: #007bff; }
         button:disabled { background: #ccc; cursor: not-allowed; }
         .cmd-btn { background: #28a745; }
-        #log { margin-top: 15px; text-align: left; background: #1e1e1e; color: #00ff00; padding: 10px; font-family: monospace; font-size: 12px; height: 280px; overflow-y: auto; white-space: pre-wrap; border-radius: 5px; }
+        .obd-btn { background: #6f42c1; }
+        #log { margin-top: 15px; text-align: left; background: #1e1e1e; color: #00ff00; padding: 10px; font-family: monospace; font-size: 12px; height: 300px; overflow-y: auto; white-space: pre-wrap; border-radius: 5px; }
     </style>
 </head>
 <body>
 
     <h2>Test ELM327 / OBFCM (BLE)</h2>
-    <button id="btnConnect">Połącz z KONNWEI</button>
+    <button id="btnConnect">Połącz z adapterem OBD BLE</button>
     <div id="status" style="margin: 10px 0; font-weight: bold; color: gray;">Status: Niepołączono</div>
 
     <div>
-        <button class="cmd-btn" id="btnATZ" disabled>Wyślij ATZ (Reset)</button>
-        <button class="cmd-btn" id="btnATI" disabled>Wyślij ATI (Wersja)</button>
-        <button class="cmd-btn" id="btnATRV" disabled>Wyślij ATRV (Napięcie)</button>
+        <button class="cmd-btn" data-cmd="ATZ" disabled>ATZ (Reset)</button>
+        <button class="cmd-btn" data-cmd="ATE0" disabled>ATE0 (Bez echa)</button>
+        <button class="cmd-btn" data-cmd="ATI" disabled>ATI (Wersja)</button>
+        <button class="cmd-btn" data-cmd="ATRV" disabled>ATRV (Napięcie)</button>
+    </div>
+    <div>
+        <button class="cmd-btn obd-btn" data-cmd="ATSP0" disabled>ATSP0 (Auto protokół)</button>
+        <button class="cmd-btn obd-btn" data-cmd="0902" disabled>0902 (VIN)</button>
+        <button class="cmd-btn obd-btn" data-cmd="0916" disabled>0916 (OBFCM)</button>
     </div>
 
     <div id="log"></div>
@@ -32,7 +39,16 @@
         const logDiv = document.getElementById('log');
         const cmdButtons = document.querySelectorAll('.cmd-btn');
 
-        // Popularne UUID serwisów używanych przez adaptery Konnwei / Vgate / ELM327 BLE
+        // Jedno źródło prawdy: prefiksy nazw adapterów
+        const KNOWN_PREFIXES = [
+            'KONNWEI',
+            'IOS-Vlink', // Vgate iCar Pro BLE
+            'Vgate',     // Inne modele Vgate
+            'vLinker',   // vLinker MC+, MS, FD+, BM+
+            'OBD'        // Ogólne adaptery OBD BLE
+        ];
+
+        // Jedno źródło prawdy: UUID serwisów GATT (Konnwei / Vgate / ELM327 BLE)
         const KNOWN_SERVICES = [
             '0000fff0-0000-1000-8000-00805f9b34fb',
             '0000ffe0-0000-1000-8000-00805f9b34fb',
@@ -41,6 +57,7 @@
         ];
 
         let writeChar = null;
+        let rxBuffer = '';
         const encoder = new TextEncoder();
         const decoder = new TextDecoder();
 
@@ -50,14 +67,29 @@
         }
 
         btnConnect.addEventListener('click', async () => {
-            log("Skanowanie (filtr: KONNWEI)...");
+            log("Skanowanie adapterów OBD BLE...");
             try {
+                // Automatyczne złożenie filtrów z obu tablic (bez ręcznego dublowania)
+                const filters = [
+                    ...KNOWN_PREFIXES.map(namePrefix => ({ namePrefix })),
+                    ...KNOWN_SERVICES.map(uuid => ({ services: [uuid] }))
+                ];
+
                 const device = await navigator.bluetooth.requestDevice({
-                    filters: [{ namePrefix: 'KONNWEI' }],
+                    filters: filters,
                     optionalServices: KNOWN_SERVICES
                 });
 
-                log(`Wybrano: ${device.name}`);
+                log(`Wybrano: ${device.name || 'Nieznane'} (${device.id})`);
+
+                device.addEventListener('gattserverdisconnected', () => {
+                    log("Rozłączono z adapterem.");
+                    statusDiv.innerText = "Rozłączono";
+                    statusDiv.style.color = "red";
+                    cmdButtons.forEach(b => b.disabled = true);
+                    writeChar = null;
+                });
+
                 const server = await device.gatt.connect();
                 log("Połączono z GATT. Szukam serwisu komunikacyjnego...");
 
@@ -75,19 +107,34 @@
                 }
 
                 const chars = await foundService.getCharacteristics();
+                writeChar = null;
+
                 for (const c of chars) {
-                    log(`Charakterystyka: ${c.uuid} [W:${c.properties.write || c.properties.writeWithoutResponse}, N:${c.properties.notify}]`);
-                    
-                    if (c.properties.write || c.properties.writeWithoutResponse) {
+                    const canWrite = !!(c.properties.write || c.properties.writeWithoutResponse);
+                    const canNotify = !!c.properties.notify;
+                    log(`Charakterystyka: ${c.uuid} [W:${canWrite}, N:${canNotify}]`);
+
+                    if (canWrite && !writeChar) {
                         writeChar = c;
                     }
-                    if (c.properties.notify) {
+                    if (canNotify) {
                         await c.startNotifications();
                         c.addEventListener('characteristicvaluechanged', (event) => {
-                            const text = decoder.decode(event.target.value);
-                            log(`<< ODEBRANO: ${text.replace(/\r/g, '\\r').replace(/\n/g, '\\n')}`);
+                            const chunk = decoder.decode(event.target.value);
+                            rxBuffer += chunk;
+
+                            // Składamy pakiety aż do znaku zachęty '>'
+                            if (rxBuffer.includes('>')) {
+                                const fullResponse = rxBuffer
+                                    .replace(/>/g, '')
+                                    .replace(/\r+/g, ' | ')
+                                    .replace(/\n+/g, '')
+                                    .trim();
+                                log(`<< ODEBRANO: ${fullResponse}`);
+                                rxBuffer = '';
+                            }
                         });
-                        log(`Subskrypcja Notify aktywna na: ${c.uuid}`);
+                        log(`Notify aktywne na: ${c.uuid}`);
                     }
                 }
 
@@ -108,6 +155,7 @@
 
         async function sendCommand(cmd) {
             if (!writeChar) return;
+            rxBuffer = ''; // Czyścimy bufor przed nową komendą
             log(`>> WYSYŁAM: ${cmd}`);
             try {
                 const data = encoder.encode(cmd + '\r');
@@ -121,9 +169,9 @@
             }
         }
 
-        document.getElementById('btnATZ').onclick = () => sendCommand('ATZ');
-        document.getElementById('btnATI').onclick = () => sendCommand('ATI');
-        document.getElementById('btnATRV').onclick = () => sendCommand('ATRV');
+        cmdButtons.forEach(btn => {
+            btn.addEventListener('click', () => sendCommand(btn.dataset.cmd));
+        });
     </script>
 </body>
 </html>
