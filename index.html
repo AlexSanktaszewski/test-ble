@@ -976,7 +976,7 @@
       return new File(
         [lines.join('\r\n') + '\r\n'],
         `OBFCM_${safeVin}_${fileTimestamp(created)}.txt`,
-        { type: 'text/plain;charset=utf-8' }
+        { type: 'text/plain' }
       );
     }
 
@@ -994,14 +994,21 @@
 
     function canShareFile(file) {
       if (!navigator.share) {
+        log('SYS: Ta przeglądarka nie udostępnia Web Share API.');
         return false;
       }
       if (!navigator.canShare) {
+        log('SYS: Brak canShare; próbuję bezpośrednio wywołać systemowe udostępnienie.');
         return true;
       }
       try {
-        return navigator.canShare({ files: [file] });
+        const supported = navigator.canShare({ files: [file] });
+        if (!supported) {
+          log('SYS: Przeglądarka odrzuciła bezpośrednie udostępnienie pliku tekstowego.');
+        }
+        return supported;
       } catch (error) {
+        log(`SYS: Błąd sprawdzania udostępniania pliku: ${error.message}`);
         return false;
       }
     }
@@ -1045,7 +1052,7 @@
           'Nie zawiera danych pojazdu ani danych OBFCM.\r\n'
         ],
         `OBFCM_email_test_${fileTimestamp(created)}.txt`,
-        { type: 'text/plain;charset=utf-8' }
+        { type: 'text/plain' }
       );
 
       if (canShareFile(file)) {
