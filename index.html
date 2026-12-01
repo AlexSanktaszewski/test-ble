@@ -138,6 +138,14 @@
       background: var(--accent-hover);
     }
 
+    .share-btn {
+      background: #9a5d00;
+    }
+
+    .share-btn:hover:not(:disabled) {
+      background: #744700;
+    }
+
     .cmd-btn {
       background: var(--command);
     }
@@ -276,6 +284,8 @@
 
     <section class="action-bar" aria-label="Odczyt OBFCM">
       <button id="btnReadObfcm" class="read-btn" disabled>Odczytaj raport OBFCM</button>
+      <button id="btnShareObfcm" class="share-btn" disabled>Udostępnij plik OBFCM</button>
+      <button id="btnEmailTest" class="share-btn">Test e-mail z załącznikiem</button>
       <button id="btnInitialize" disabled>Przygotuj adapter ELM</button>
     </section>
 
@@ -325,6 +335,8 @@
   <script>
     const btnConnect = document.getElementById('btnConnect');
     const btnReadObfcm = document.getElementById('btnReadObfcm');
+    const btnShareObfcm = document.getElementById('btnShareObfcm');
+    const btnEmailTest = document.getElementById('btnEmailTest');
     const btnInitialize = document.getElementById('btnInitialize');
     const statusDiv = document.getElementById('status');
     const logDiv = document.getElementById('log');
@@ -364,6 +376,7 @@
     const OBFCM_COMMANDS = [
       '0900',
       '0920',
+      '0940',
       '0902',
       '01A6',
       '0916',
@@ -373,7 +386,8 @@
       '091A',
       '091B',
       '091C',
-      '091D'
+      '091D',
+      '0948'
     ];
 
     const WMI_MAKES = {
@@ -465,9 +479,11 @@
     let activeCommand = null;
     let busyOperation = false;
     let deviceName = '';
+    let lastReport = null;
 
     const commandQueue = [];
     const rawResponses = new Map();
+    const communicationTrace = [];
 
     function log(message) {
       const line = `[${new Date().toLocaleTimeString('pl-PL')}] ${message}\n`;
@@ -476,6 +492,16 @@
         logDiv.textContent = logDiv.textContent.slice(-50000);
       }
       logDiv.scrollTop = logDiv.scrollHeight;
+    }
+
+    function addTrace(direction, content) {
+      const text = String(content)
+        .replace(/\r\n/g, '\r')
+        .replace(/[\r\n]+/g, ' <CR> ')
+        .trim() || '(pusta odpowiedź)';
+      communicationTrace.push(
+        `[${new Date().toLocaleTimeString('pl-PL')}] ${direction}: ${text}`
+      );
     }
 
     function setStatus(text, color = '#6b7280') {
@@ -490,6 +516,7 @@
         button.disabled = disabled;
       });
       btnReadObfcm.disabled = disabled;
+      btnShareObfcm.disabled = busyOperation || !lastReport || rawResponses.size === 0;
       btnInitialize.disabled = disabled;
       btnConnect.textContent = available ? 'Rozłącz adapter' : 'Połącz z adapterem OBD BLE';
     }
@@ -565,6 +592,7 @@
       const command = commandQueue.shift();
       activeCommand = command;
       rxBuffer = '';
+      addTrace('TX', command.text);
       log(`>> WYSYŁAM: ${command.text}`);
 
       command.timer = window.setTimeout(() => {
@@ -609,6 +637,7 @@
       while (promptIndex >= 0) {
         const response = rxBuffer.slice(0, promptIndex);
         rxBuffer = rxBuffer.slice(promptIndex + 1);
+        addTrace('RX', response);
         log(`<< ODEBRANO: ${formatResponseForLog(response)}`);
         settleActiveCommand(null, response);
         promptIndex = rxBuffer.indexOf('>');
@@ -890,6 +919,157 @@
       reportSection.hidden = false;
     }
 
+    function formatObdCommand(command) {
+      const normalized = normalizeHex(command);
+      return normalized.length >= 4
+        ? `${normalized.slice(0, 2)} ${normalized.slice(2)}`
+        : normalized;
+    }
+
+    function responseLinesForExport(response) {
+      return String(response || '')
+        .replace(/\r\n/g, '\r')
+        .split(/[\r\n]/)
+        .map((line) => line.trim())
+        .filter((line) => line !== '');
+    }
+
+    function fileTimestamp(date) {
+      const pad = (value) => String(value).padStart(2, '0');
+      return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_` +
+        `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+    }
+
+    function fileCommentValue(value) {
+      return String(value || '').replace(/[\r\n]+/g, ' ').trim();
+    }
+
+    function buildObfcmRawFile() {
+      const created = new Date();
+      const vin = lastReport && lastReport.vin ? lastReport.vin : 'bez_VIN';
+      const lines = [
+        '# NCOBD OBFCM RAW v2',
+        '# Source=Web Bluetooth',
+        `# Created=${created.toISOString()}`,
+        `# Adapter=${fileCommentValue(deviceName) || 'nieznany'}`,
+        `# VIN=${vin === 'bez_VIN' ? '' : vin}`,
+        '# ELM setup=ATZ,ATE0,ATL0,ATS0,ATH0,ATAL,ATAT2,ATSTFF,ATSP0',
+        ''
+      ];
+
+      for (const command of OBFCM_COMMANDS) {
+        lines.push(`[${formatObdCommand(command)}]`);
+        const response = responseLinesForExport(rawResponses.get(command));
+        if (response.length > 0) {
+          lines.push(...response);
+        } else {
+          lines.push('# Brak odpowiedzi');
+        }
+      }
+
+      lines.push('', '# --- ELM transport trace ---');
+      communicationTrace.forEach((entry) => {
+        lines.push(`# ${entry}`);
+      });
+
+      const safeVin = vin.replace(/[^A-Z0-9_-]/gi, '_');
+      return new File(
+        [lines.join('\r\n') + '\r\n'],
+        `OBFCM_${safeVin}_${fileTimestamp(created)}.txt`,
+        { type: 'text/plain;charset=utf-8' }
+      );
+    }
+
+    function downloadRawFile(file) {
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.name;
+      link.hidden = true;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+
+    function canShareFile(file) {
+      if (!navigator.share) {
+        return false;
+      }
+      if (!navigator.canShare) {
+        return true;
+      }
+      try {
+        return navigator.canShare({ files: [file] });
+      } catch (error) {
+        return false;
+      }
+    }
+
+    async function shareObfcmRawFile() {
+      if (!lastReport || rawResponses.size === 0) {
+        log('BRAK: Najpierw wykonaj prawidłowy odczyt raportu OBFCM.');
+        return;
+      }
+
+      const file = buildObfcmRawFile();
+      if (canShareFile(file)) {
+        try {
+          await navigator.share({
+            title: `Dane OBFCM ${lastReport.vin || ''}`.trim(),
+            text: 'Surowe dane OBFCM z odczytu diagnostycznego są w załączniku.',
+            files: [file]
+          });
+          log(`SYS: Plik przekazano do wyboru aplikacji: ${file.name}`);
+          return;
+        } catch (error) {
+          if (error.name === 'AbortError') {
+            log('SYS: Anulowano wybór aplikacji do udostępnienia pliku.');
+            return;
+          }
+          log(`UWAGA: Nie udało się udostępnić pliku (${error.message}); pobieram plik.`);
+        }
+      }
+
+      downloadRawFile(file);
+      log(`SYS: Pobrano plik ${file.name}; dodaj go ręcznie jako załącznik e-mail.`);
+    }
+
+    async function shareEmailTestFile() {
+      const created = new Date();
+      const file = new File(
+        [
+          'NCOBD - TEST KOMUNIKACJI E-MAIL\r\n',
+          `Data utworzenia: ${created.toISOString()}\r\n`,
+          'Ten plik testuje przekazanie zalacznika z przegladarki do aplikacji e-mail.\r\n',
+          'Nie zawiera danych pojazdu ani danych OBFCM.\r\n'
+        ],
+        `OBFCM_email_test_${fileTimestamp(created)}.txt`,
+        { type: 'text/plain;charset=utf-8' }
+      );
+
+      if (canShareFile(file)) {
+        try {
+          await navigator.share({
+            title: 'Test e-mail NCOBD',
+            text: 'Test przekazania pliku tekstowego jako zalacznika.',
+            files: [file]
+          });
+          log(`SYS: Plik testowy przekazano do wyboru aplikacji: ${file.name}`);
+          return;
+        } catch (error) {
+          if (error.name === 'AbortError') {
+            log('SYS: Anulowano wybór aplikacji do udostępnienia pliku testowego.');
+            return;
+          }
+          log(`UWAGA: Nie udało się udostępnić pliku testowego (${error.message}); pobieram plik.`);
+        }
+      }
+
+      downloadRawFile(file);
+      log(`SYS: Pobrano plik testowy ${file.name}; dodaj go ręcznie jako załącznik e-mail.`);
+    }
+
     async function readObfcmReport() {
       if (busyOperation) {
         return;
@@ -898,6 +1078,8 @@
       busyOperation = true;
       updateControls();
       rawResponses.clear();
+      communicationTrace.length = 0;
+      lastReport = null;
       reportSection.hidden = true;
 
       try {
@@ -919,6 +1101,7 @@
           throw new Error('Pojazd nie zwrócił rozpoznawalnych danych VIN ani OBFCM.');
         }
 
+        lastReport = report;
         renderObfcmReport(report);
         setStatus('Odczyt OBFCM zakończony', '#087f5b');
         log('SYS: Zakończono odczyt i dekodowanie raportu OBFCM.');
@@ -1058,6 +1241,14 @@
 
     btnReadObfcm.addEventListener('click', () => {
       void readObfcmReport();
+    });
+
+    btnShareObfcm.addEventListener('click', () => {
+      void shareObfcmRawFile();
+    });
+
+    btnEmailTest.addEventListener('click', () => {
+      void shareEmailTestFile();
     });
 
     btnInitialize.addEventListener('click', () => {
